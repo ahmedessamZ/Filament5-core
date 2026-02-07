@@ -1,0 +1,48 @@
+trigger:
+  - testing
+
+pool:
+  vmImage: 'ubuntu-latest'
+
+variables:
+  - group: deployment-secrets  # Create this variable group in Azure DevOps
+  # This should contain SSH_PRIVATE_KEY, SSH_USER, SSH_HOST
+
+steps:
+  - checkout: self
+
+  - task: InstallSSHKey@0
+    inputs:
+      knownHostsEntry: '$(SSH_HOST)'
+      sshKeySecureFile: 'id_rsa'  # Upload your private key as a secure file in Azure DevOps
+      sshPublicKey: '$(SSH_PUBLIC_KEY)'  # Add this to your variable group
+      hostname: '$(SSH_HOST)'
+
+  - task: Bash@3
+    displayName: 'Debug Environment Variables'
+    inputs:
+      targetType: 'inline'
+      script: |
+        echo "SSH_USER: $(SSH_USER)"
+        echo "SSH_HOST: $(SSH_HOST)"
+
+  - task: Bash@3
+    displayName: 'Mark repository as safe'
+    inputs:
+      targetType: 'inline'
+      script: |
+        ssh -o StrictHostKeyChecking=no $(SSH_USER)@$(SSH_HOST) "git config --global --add safe.directory '/var/www/app'"
+
+  - task: Bash@3
+    displayName: 'Deploy to Server'
+    inputs:
+      targetType: 'inline'
+      script: |
+        ssh -o StrictHostKeyChecking=no $(SSH_USER)@$(SSH_HOST) "\
+          cd /var/www/app && \
+          sudo git fetch origin testing && \
+          sudo git reset --hard origin/testing && \
+          sudo composer install && \
+          sudo php artisan migrate --force && \
+          sudo php artisan optimize:clear
+        "
